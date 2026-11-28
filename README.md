@@ -8,6 +8,9 @@ A small collection of PowerShell scripts for Windows maintenance and personaliza
 |---|---|
 | `Set-WaifuWallpaper.ps1` | Downloads an anime wallpaper and sets it as the desktop background |
 | `Cleanup-Workstation.ps1` | Removes Edge/Firefox/Chrome, installs LibreWolf, prunes Python, removes Epic Games and Visual Studio 2022 |
+| `Install-OpenCode.ps1` | Installs OpenCode (CLI binary, npm package, or Desktop app) |
+| `Startup.ps1` | Logon orchestrator: wallpaper, OpenCode check, one-time cleanup |
+| `Install-StartupTasks.ps1` | Registers/removes the logon scheduled task that runs `Startup.ps1` |
 
 ---
 
@@ -109,6 +112,110 @@ Destructive maintenance script for a personal Windows PC. **Run as Administrator
 - Uninstalling Visual Studio removes its workloads; a reboot is recommended afterwards.
 - Only run on a PC you own and can reinstall software on.
 - On ephemeral machines (e.g. GitHub Actions runners) all changes disappear with the VM.
+
+---
+
+## Install-OpenCode.ps1
+
+Installs [OpenCode](https://opencode.ai) on Windows. Windows package managers (winget/choco) are not supported by OpenCode, so this script uses the official methods:
+
+| Method | What it does |
+|---|---|
+| `Binary` | Downloads the standalone `opencode.exe` ZIP to `%LOCALAPPDATA%\Programs\opencode` (no admin) |
+| `Npm` | Installs Node.js LTS if needed, then `npm install -g @opencode/cli` |
+| `Desktop` | Downloads and launches the OpenCode Desktop installer |
+| `Auto` (default) | npm if Node.js is present, otherwise the standalone binary |
+
+### Usage
+
+```powershell
+# Default (Auto)
+.\Install-OpenCode.ps1
+
+# Force the standalone binary
+.\Install-OpenCode.ps1 -Method Binary
+
+# ARM64 machine
+.\Install-OpenCode.ps1 -Method Binary -Arch arm64
+
+# Older CPU without AVX2
+.\Install-OpenCode.ps1 -Method Binary -Arch x64-baseline
+
+# npm install
+.\Install-OpenCode.ps1 -Method Npm
+
+# Desktop app
+.\Install-OpenCode.ps1 -Method Desktop
+
+# Preview only
+.\Install-OpenCode.ps1 -DryRun
+```
+
+### Parameters
+
+| Parameter | Description |
+|---|---|
+| `-Method` | `Auto`, `Binary`, `Npm`, or `Desktop` |
+| `-Arch` | `x64`, `arm64`, or `x64-baseline` |
+| `-DryRun` | Show what would happen without changing anything |
+| `-Force` | Reinstall over an existing binary install |
+| `-NoPath` | Do not add the install folder to the user PATH |
+| `-LogPath` | Custom log file path |
+
+### After install
+
+```powershell
+opencode
+```
+
+Then run `/connect` inside the TUI to add a provider.
+
+---
+
+## Automatic startup
+
+`Install-StartupTasks.ps1` registers a Scheduled Task named **`OpenCode-PC-Setup`** that runs `Startup.ps1` at every logon with **highest privileges** (no UAC prompt). Registration needs Administrator rights and self-elevates.
+
+`Startup.ps1` then:
+
+1. Applies the wallpaper (every logon)
+2. Installs OpenCode only if it is missing (every logon)
+3. Runs `Cleanup-Workstation.ps1` **once per machine**, tracked by `%LOCALAPPDATA%\opencode-setup\cleanup.done`
+
+### Register the task
+
+```powershell
+.\Install-StartupTasks.ps1
+```
+
+### Options
+
+```powershell
+# Register and run immediately
+.\Install-StartupTasks.ps1 -RunNow
+
+# Keep Edge during cleanup
+.\Install-StartupTasks.ps1 -SkipEdge
+
+# Keep a different Python version
+.\Install-StartupTasks.ps1 -KeepPythonVersion 3.13
+
+# Run cleanup on EVERY logon (not recommended)
+.\Install-StartupTasks.ps1 -CleanupEveryBoot
+
+# Remove the task
+.\Install-StartupTasks.ps1 -Uninstall
+```
+
+### Why cleanup runs only once
+
+The cleanup uninstalls software. Running it every boot would repeatedly try to remove already-removed apps and reinstall LibreWolf. To force another cleanup run, delete the marker:
+
+```powershell
+Remove-Item "$env:LOCALAPPDATA\opencode-setup\cleanup.done" -Force
+```
+
+Logs: `%LOCALAPPDATA%\opencode-setup\startup.log`
 
 ---
 
